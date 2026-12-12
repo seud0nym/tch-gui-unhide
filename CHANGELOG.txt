@@ -1,3 +1,81 @@
+2026.12.12 (pre-release)
+==========
+
+* tch-gui-unhide: Fix gui issues by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/258
+* tch-gui-unhide: Fix bqos leaving IPv6 and unclassified traffic unshaped by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/262
+* tch-gui-unhide: Fix saved landing page state never being read by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/260
+* tch-gui-unhide: Fix empty Signal Strength, Link Rate and Tx/Rx Bytes on Wi-Fi Devices tab by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/259
+* tch-gui-unhide: Fix tproxy-go archives being corrupted by line ending conversion by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/268
+* tch-gui-unhide: Fix 5GHz channel being reset to Auto when the Wi-Fi settings are saved by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/269
+* tch-gui-unhide: Fix Band Steering never steering after it is enabled in the GUI, and clients blocked after it is disabled by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/270
+* tch-gui-unhide: Fix Wi-Fi security mode falling back to None (an open network) when the current mode is not offered by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/271
+* tch-gui-unhide: Fix the last system log lines being lost on reboot by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/272
+* tch-gui-unhide: Add a Rate Limiting switch to DoS Protection by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/273
+* tch-gui-unhide: Fix Protected Management Frames Required being changed to Enabled when the Wi-Fi settings are saved by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/274
+* tch-gui-unhide: Fix SSH password authentication shown wrongly, and re-enabled by a save, for other boolean spellings by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/276
+* tch-gui-unhide: Fixed 5GHz channel being reset to Auto on 21.4 when the radio settings are saved by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/291
+* tch-gui-unhide: Fixed 5GHz channel being reset to Auto on 20.4 when the radio settings are saved by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/293
+* tch-gui-unhide: mesh-broker: remove the 1905 ebtables rules on stop, stop adding them again on each start, scope uci commit by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/294
+* tch-gui-unhide: Keep files installed by opkg packages when removing a previous installation by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/296
+* tch-gui-unhide: MultiAP: remove the 1905 ebtables rules on stop, scope the uci commits, quote the model name by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/297
+* tch-gui-unhide: Set web.usr_admin.password_changed when the admin password is set or restored (20.3.c MR22.1) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/298
+* tch-gui-unhide: Wi-Fi QR code: support WPA3-only networks by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/300
+* tch-gui-unhide: Wi-Fi Boosters card: read the backhaul state separately (20.4) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/301
+* tch-gui-unhide: 20.4 Wi-Fi: main ACL entries, per-band PMF, Split without EasyMesh, Auto channel width by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/302
+* tch-gui-unhide: mesh-broker: stop set_mesh_bandwidth.lua holding the procd lock on 21.4 (EasyMesh controller switch ignored until reboot) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/303
+* tch-gui-unhide: network: make the stock whitelist_update.lua executable (20.3.c/20.4 network saves fail with exit 126) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/304
+* tch-gui-unhide: Fixed the 21.4 5GHz radio settings failing to save with EasyMesh when no agent radio is reported by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/305
+* tch-gui-unhide: Firewall rules: show the real Protocol (fixes #309) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/311
+* tch-gui-unhide: Internet: add an IPv6 Source Filter switch (wan6 sourcefilter) to the DHCP and PPPoE settings by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/316
+* tch-gui-unhide: proxy_helper: do not write keys and passwords to the system log by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/315
+* tch-gui-unhide: Wi-Fi: fix the settings failing to load on 20.3.c when a RADIUS server is configured by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/312
+* tch-gui-unhide: Add LAN Interface: DNS over TCP and IPv6, DHCPv6, and working Firewall Rules exceptions by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/314
+* tch-gui-unhide: Add LAN Interface: answer IPv6 echo only at the interface's own addresses by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/317
+* tch-gui-unhide: Local Network: a Wi-Fi Networks tab to move an SSID to another interface by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/318
+* tch-gui-unhide: Wi-Fi Networks: skip the recover run when no interface is noted by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/319
+* tch-gui-unhide: Traffic Monitor: recover from a stale lock, and open when the lock is busy by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/320
+* tch-gui-unhide: xDSL: remove the deselected modes, not the ones after them by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/321
+* tch-gui-unhide: Gateway: show Auto-Discover NTP as on when use_dhcp is not set by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/322
+* tch-gui-unhide: Local Network: show DHCPv6 Logging as Warnings and Errors only when loglevel is not set by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/323
+* tch-gui-unhide: DNS hijacking: apply GUI changes at once and remove every rule when disabled; exit 0 when off by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/324
+* tch-gui-unhide: Firewall: delete connections left without NAT by a firewall restart or reload by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/326
+* tch-gui-unhide: Port forwarding: end the stale connections of a changed or deleted forward; no firewall restart on 20.4/21.4 by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/325
+* tch-gui-unhide: Added message for unsupported firmware (#252)
+* tch-gui-unhide: Fixed bug when selecting ADSL in Broadband on 21.4 (#251)
+* tch-gui-unhide: Fixed port handling on LAN screen
+* tch-gui-unhide: Removed WiFi output power increase in FW 20.4/21.4 because it has no effect
+* tch-gui-unhide-cards: keep each card's pending sequence in "make all visible" and "hide optional cards" by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/299
+* tch-gui-unhide-xtra.adblock: Last Openwrt opkg packages are in release 2024-10 (#255)
+* tch-gui-unhide-xtra.wireguard: WireGuard: a reachable default Server Address, no link-local peer DNS, and Enable that works right after installing wireguard-go by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/313
+* tch-gui-unhide-xtra.wireguard: WireGuard extra: raise net.core.wmem_default so wireguard-go doesn't stall sending to the WAN by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/292
+* de-telstra: enable multiap_agent through apply_service_action (it ran the binary) by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/290
+* de-telstra: Fix de-telstra not removing the bulkdata cron job by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/263
+* de-telstra: Fix de-telstra not committing the FQDN host name by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/264
+* de-telstra: Fix de-telstra -F y not adding the root files to the RTFD file list by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/265
+* de-telstra: Fix de-telstra not committing the MultiAP Vendor Extensions setting by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/266
+* de-telstra: Fix restore-config swapping the de-telstra -kn and -kq options by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/267
+* de-telstra: Added -z option to set timezone (#254)
+* de-telstra: Upgraded embedded CA certificates packages to 20250419-r1
+* guest-restore: fix -2/-5, the revert loop, the 5 GHz backhaul and the hotspot rules by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/289
+* guest-restore: restore the interface order and the guest resolver file on 18.1.c and 17.2 by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/295
+* reboot-on-coredump: Fix reboot-on-coredump -off doing nothing on default settings by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/283
+* safe-firmware-upgrade: Added tip to unpack rbi before safe-firmware-upgrade (#257)
+* show-bank-plan: show the passive firmware's version suffix from the inactive bank by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/284
+* unflock: don't treat 'flock FILE command' as a file descriptor by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/285
+* update-ca-certificates: Last Openwrt opkg packages are in release 2024-10 (#255)
+* agh-setup: Verify the AdGuard Home download against the published checksum by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/275
+* agh-setup: Fix agh-setup -r leaving dnsmasq pointed at AdGuard Home, and leftovers of the data sync on jffs2 by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/277
+* agh-setup: Hash AdGuard Home passwords on the device instead of sending them to bcrypt.org by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/278
+* agh-setup: Only accept AdGuard Home DNS queries from dnsmasq when installed with -k by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/279
+* agh-setup: Verify the AdGuard Home download in agh-update before replacing the running binary by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/280
+* agh-setup: replace the dead MalwareDomainList filter in agh-setup by @slavaolesik in https://github.com/seud0nym/tch-gui-unhide/pull/308
+* agh-clients: Correctly handle AGH instance on Guest network
+* agh-lists-update: Fix agh-lists-update with current AdGuard Home and passwords containing special characters by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/281
+* agh-analyse-block-lists: Fix agh-analyse-block-lists finding no query logs on jffs2 internal storage by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/282
+* agh-update: schedule the weekly update on Saturday, as documented by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/288
+* ost-setup: check available space, not filesystem size by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/286
+* bridged-booster: fix the IPv6 default's variable name by @JohnsterID in https://github.com/seud0nym/tch-gui-unhide/pull/287
+
 2025.10.14
 ==========
 * tch-gui-unhide: Fixed a bug in handling of the secondary IPv6 DNS server on the Local Network screen that may have caused LAN IPv6 issues (#242)
