@@ -20,6 +20,16 @@ local function extractHTML(source,target)
   end
 end
 
+-- All of it comes from the feeds
+local entities = { ["&"] = "&amp;",["<"] = "&lt;",[">"] = "&gt;",['"'] = "&quot;",["'"] = "&#39;" }
+local function escape(data)
+  for _,param in ipairs({"name","description","installed_version","available_version","warning","paramindex"}) do
+    if data[param] then
+      data[param] = string.gsub(untaint(data[param]),"[&<>\"']",entities)
+    end
+  end
+end
+
 local function genAttrib(opkg,type)
   return {
     button = {
@@ -190,6 +200,7 @@ local opkg_columns = {
 
 local opkg_filter = {
   available = function(data)
+    escape(data)
     if data.warning and data.warning ~= "" then
       data.warning = "<span class='icon-warning-sign' title='"..data.warning.."'></span>"
     else
@@ -202,6 +213,7 @@ local opkg_filter = {
     return true
   end,
   system = function(data)
+    escape(data)
     if data.warning and data.warning ~= "" then
       data.warning = "<span class='icon-warning-sign' title='"..data.warning.."'></span>"
     else
@@ -213,17 +225,16 @@ local opkg_filter = {
     return true
   end,
   user = function(data)
-    if data.warning and data.warning ~= "" then
-      data.warning = "<span class='icon-warning-sign' title='"..data.warning.."'></span>"
+    escape(data)
+    if not data.paramindex or not data.name then
+      data.warning = "<span class='icon-warning-sign' title='Failed to extract package name or index???'></span>"
     else
-      if data.paramindex and data.name then
-        if data.available_version ~= "" then
-          data.pkg_upgrade = format("<input type='checkbox' class='opkg_cb' name='upgrade_pkg' value='%s' title='Tick to upgrade %s'>",data.paramindex,data.name)
-        end
-        data.pkg_remove = format("<input type='checkbox' class='opkg_cb' name='remove_pkg' value='%s' title='Tick to remove %s'>",data.paramindex,data.name)
-      else
-        data.warning = "<span class='icon-warning-sign' title='Failed to extract package name or index???'></span>"
+      if data.warning and data.warning ~= "" then
+        data.warning = "<span class='icon-warning-sign' title='"..data.warning.."'></span>"
+      elseif data.available_version ~= "" then
+        data.pkg_upgrade = format("<input type='checkbox' class='opkg_cb' name='upgrade_pkg' value='%s' title='Tick to upgrade %s'>",data.paramindex,data.name)
       end
+      data.pkg_remove = format("<input type='checkbox' class='opkg_cb' name='remove_pkg' value='%s' title='Tick to remove %s'>",data.paramindex,data.name)
     end
     if data.installed_time and data.installed_time ~= "" then
       data.installed_time = os.date("%d/%m/%Y %T",tonumber(data.installed_time))

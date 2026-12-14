@@ -13,10 +13,11 @@ local lp = require("web.lp")
 lp.setpath("/www/snippets/")
 
 if ngx.req.get_method() == "POST" then
-  local proxy = require("datamodel")
   local action = untaint(ngx.req.get_post_args().action)
-  local cmd,pkg = match(action,"(%w+)_(.*)")
-  proxy.set("rpc.gui.opkg.system.@"..pkg..".action",cmd)
+  local cmd,pkg = match(action or "","^(%w+)_(.*)")
+  if pkg then
+    require("opkg_helper").runAction("system",pkg,cmd)
+  end
 end
 
 ngx.print(ui_helper.createHeader(T"Packages",true,false))   ngx.print('\

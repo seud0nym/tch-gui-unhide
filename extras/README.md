@@ -152,6 +152,15 @@ These scripts will be automatically run by `tch-gui-unhide` if they exist in the
 # opkg Configuration
 Once you have correctly configured `opkg` using one of the following methods, you need to run the `opkg update` command before installing packages.
 
+## GUI
+Open the `Packages` card. On the `Configuration` tab, use `Add Feed` to enter a name and the address of the directory that holds the feed's `Packages.gz`, and then click `Update Now`. The packages are listed on the `Available` tab. The package lists are kept in memory, so you need to click `Update Now` again after each restart.
+
+Packages are installed with full control of your device, so only add feeds that you trust, and use https addresses. `opkg` checks the signatures of all the feeds in a configuration or of none:
+- On firmware 17, 18 and 20.3 the signatures of the feeds that you add are not checked. A signed feed needs its own configuration: the GUI also uses each `/etc/<name>/opkg.conf` that contains `option check_signature 1` (normally installed by a package of that feed). Packages that a signed feed has are not offered from your other feeds, but a package of another feed can still bring its own version as a dependency. While the package list of a signed feed is missing, upgrades from the other feeds are not offered, but new packages are. An entry in `customfeeds.conf` with the address of a signed feed, or with the same name and the same list directory, is removed.
+- On firmware 20.4 and 21.4, `/etc/opkg.conf` contains `option check_signature`, so the package list of an unsigned feed is rejected unless you remove that line.
+
+The `opkg` version in firmware 17 and 18 does not compare the packages with the checksums in the package list, so there even a signed feed does not protect against a changed package.
+
 ## de-telstra
 If you are are a [`de-telstra`](https://github.com/seud0nym/tch-gui-unhide/tree/master/utilities#de-telstra) user, simply run it with `-o` option to correctly configure `opkg` on your device.
 

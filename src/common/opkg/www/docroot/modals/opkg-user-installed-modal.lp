@@ -6,38 +6,30 @@ gettext.textdomain('webui-core')
 local ui_helper = require("web.ui_helper")
 local message_helper = require("web.uimessage_helper")
 local content_helper = require("web.content_helper")
----@diagnostic disable-next-line: undefined-field
-local untaint = string.untaint
 
 local lp = require("web.lp")
 lp.setpath("/www/snippets/")
 
 if ngx.req.get_method() == "POST" then
-  local proxy = require("datamodel")
+  local opkg_helper = require("opkg_helper")
   local upgrade = ngx.req.get_post_args().upgrade_pkg
   local remove = ngx.req.get_post_args().remove_pkg
   if upgrade then
-    if type(upgrade) == "string" or type(upgrade) == "userdata" then
-      upgrade = { upgrade }
-    end
-    for _,pkg in pairs(upgrade) do
-      proxy.set("rpc.gui.opkg.user.@"..untaint(pkg)..".action","upgrade")
-    end
+    opkg_helper.runAction("user",upgrade,"upgrade")
   end
   if remove then
-    if type(remove) == "string" or type(remove) == "userdata" then
-      remove = { remove }
-    end
-    for _,pkg in pairs(remove) do
-      proxy.set("rpc.gui.opkg.user.@"..untaint(pkg)..".action","remove")
-    end
+    opkg_helper.runAction("user",remove,"remove")
   end
 end
 
 local opkg_data = {
   user_installed = "rpc.gui.opkg.userNumberOfEntries",
+  hidden_by = "rpc.gui.opkg.upgrades_hidden_by",
 }
 content_helper.getExactContent(opkg_data)
+if opkg_data["hidden_by"] ~= "" then
+  message_helper.pushMessage(string.format(T"Upgrades are hidden, because the package list of the signed feed %s is missing. Click Update Now on the Configuration tab.",opkg_data["hidden_by"]),"warning")
+end
 
 ngx.print(ui_helper.createHeader(T"Packages",true,false))   ngx.print('\
 <div class="modal-body update">\
