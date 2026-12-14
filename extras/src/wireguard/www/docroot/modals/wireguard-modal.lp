@@ -350,9 +350,7 @@ if curintf == "wg0" then
 
   if (#server_addresses - ddns_domains) < 1 then
     if config.enabled == "1" then
-      message_helper.pushMessage(T"Disabled because no WAN IP found!","error")
-      config.enabled = "0"
-      proxy_helper.set("uci.wireguard.@"..curintf..".enabled",config.enabled)
+      message_helper.pushMessage(T"No WAN IP found!","error")
     end
   else
     config.server_address = server_addresses[1][1]
