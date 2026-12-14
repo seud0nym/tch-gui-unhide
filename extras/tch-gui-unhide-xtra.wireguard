@@ -1000,7 +1000,13 @@ handle_interface() {
       [ "$DEBUG" ] && /usr/bin/logger -t wireguard -p daemon.debug "reload_wireguard.handle_interface: Interface '$interface' found in /tmp/.wg_uci_modified_ifnames [enabled=$enabled]"
       /bin/sed -e "/^${interface}$/d" -i /tmp/.wg_uci_modified_ifnames
       uci -q del_list dhcp.main.interface="$interface"
-      [ "$enabled" = "1" ] && ifup $interface && uci -q add_list dhcp.main.interface="$interface"
+      if [ "$enabled" = "1" ]; then
+        ifup $interface && uci -q add_list dhcp.main.interface="$interface"
+      elif [ "$(uci -q get network.$interface.enabled)" = "0" ]; then
+        # netifd does not know the enabled option, so a reload would leave the interface (and its connected peers) up
+        # An interface without the option is enabled for the protocol handler, so it is left alone
+        ifdown $interface
+      fi
     elif [ "$enabled" = "1" -a "$(ifstatus $interface | jsonfilter -e '@.up')" = "false" -a "$(ifstatus $interface | jsonfilter -e '@.pending')" = "false" ]; then
       [ "$DEBUG" ] && /usr/bin/logger -t wireguard -p daemon.debug "reload_wireguard.handle_interface: Interface '$interface' enabled but down! Bringing it back up..."
       uci -q del_list dhcp.main.interface="$interface"
