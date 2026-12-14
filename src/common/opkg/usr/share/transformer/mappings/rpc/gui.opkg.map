@@ -52,7 +52,252 @@ telstraIPK("/usr/lib/ipk/THOR")
 
 os.execute("grep -q 'ca_directory=' /root/.wgetrc 2>/dev/null || echo 'ca_directory=/etc/ssl/certs' >> /root/.wgetrc")
 
+local customfeeds = "/etc/opkg/customfeeds.conf"
+local wgetrc = "env WGETRC=/root/.wgetrc "
+local last_error = ""
+local last_notice = ""
+local new_feeds = {} -- added, but without a URL yet
+
+-- The names come from the feeds and go into shell commands
+local function validPackage(name)
+  return name and match(name,"^%w[%w+._-]*$") ~= nil
+end
+
+-- opkg ignores installed packages of an architecture that its configuration doesn't have, and drops them from its
+-- status file at the next installation or removal. So add the missing ones, with the lowest priority, or with opkg's
+-- own defaults if none are configured.
+local function architectures(files)
+  return "$(cat "..files.." 2>/dev/null | awk '"..
+    [[$1=="arch"{have[$2];n++} /^Architecture:/{add[$2]=10} ]]..
+    [[END{add["all"]=1;add["noarch"]=1;for(a in add)if(!(a in have))printf "--add-arch %s:%d ",a,n?1:add[a]}]]..
+    "' - /usr/lib/opkg/status) "
+end
+
+-- The feeds in an opkg configuration (a file and a directory), whether it makes opkg check the signatures (a value is
+-- ignored), and where the lists are
+local function readConfiguration(path,dir)
+  local feeds,signed,lists = {},false,"/usr/lib/opkg/lists"
+  local paths = {}
+  if dir and lfs.attributes(dir,"mode") == "directory" then
+    for file in lfs.dir(dir) do
+      if match(file,"^[^.].*%.conf$") and lfs.attributes(dir.."/"..file,"mode") == "file" then
+        paths[#paths+1] = dir.."/"..file
+      end
+    end
+    table.sort(paths)
+  end
+  table.insert(paths,1,path)
+  for _,file in ipairs(paths) do
+    local f = io.open(file)
+    if f then
+      for line in f:lines() do
+        local name,url = match(line,"^%s*src%S*%s+(%S+)%s+(%S+)")
+        if name then
+          feeds[#feeds+1] = { name = name, url = url }
+        elseif find(line,"^%s*option%s+check_signature") then
+          signed = true
+        else
+          lists = match(line,"^%s*lists_dir%s+%S+%s+([%w/._-]+)") or lists
+        end
+      end
+      f:close()
+    end
+  end
+  return feeds,signed,lists
+end
+
+-- opkg checks the signatures of all the feeds of a configuration or of none. So a signed feed brings its own one,
+-- /etc/NAME/opkg.conf with "option check_signature 1", and is used beside the feeds of customfeeds.conf.
+local function configurations()
+  local configs = {}
+  local function add(config,feeds)
+    for _,feed in ipairs(feeds) do
+      feed.signed = config.signed
+      feed.own = config.own
+      feed.lists = config.lists
+      feed.key = gsub(feed.name,"%.",":")..(config.own and "+"..config.own or "")
+    end
+    config.feeds = feeds
+    configs[#configs+1] = config
+  end
+  for dir in lfs.dir("/etc") do
+    local path = "/etc/"..dir.."/opkg.conf"
+    if match(dir,"^[%w_-]+$") and lfs.attributes(path,"mode") == "file" then
+      local feeds,signed,lists = readConfiguration(path,"/etc/"..dir.."/opkg.d")
+      if signed then
+        add({
+          command = wgetrc.."OPKG_CONF_DIR=/etc/"..dir.."/opkg.d opkg -f "..path.." "..architectures(path.." /etc/"..dir.."/opkg.d/*.conf"),
+          lists = lists,
+          signed = true,
+          own = dir,
+        },feeds)
+      end
+    end
+  end
+  -- 20.4 and 21.4 check the signatures in /etc/opkg.conf
+  local _,signed,lists = readConfiguration("/etc/opkg.conf")
+  add({
+    command = wgetrc.."opkg "..architectures("/etc/opkg.conf /etc/opkg/*.conf"),
+    lists = lists,
+    signed = signed,
+  },(readConfiguration(customfeeds)))
+  return configs
+end
+
+local function feedList()
+  local feeds,keys = {},{}
+  for _,config in ipairs(configurations()) do
+    for _,feed in ipairs(config.feeds) do
+      if not feeds[feed.key] then
+        feeds[feed.key] = feed
+        keys[#keys+1] = feed.key
+      end
+    end
+  end
+  return feeds,keys
+end
+
+-- When the feed's list was downloaded (and, if signatures are checked, verified: opkg deletes a list that fails the
+-- check). Not the modification time: GNU wget sets that to the server's date.
+local function feedUpdated(feed)
+  local path = feed.lists.."/"..feed.name
+  if feed.signed and not lfs.attributes(path..".sig","change") then
+    return nil
+  end
+  return lfs.attributes(path,"change")
+end
+
+-- The feeds of the configuration without a list, e.g. because opkg deleted it when the signature check failed
+local function addMissing(config,missing)
+  for _,feed in ipairs(config.feeds) do
+    if not feedUpdated(feed) then
+      missing[#missing+1] = feed.name
+    end
+  end
+end
+
+-- The packages in the downloaded lists of a configuration (opkg list also shows the installed ones)
+local function packagesInFeeds(config)
+  local packages = {}
+  for _,feed in ipairs(config.feeds) do
+    if match(feed.name,"^[%w._-]+$") and feedUpdated(feed) then
+      local path = config.lists.."/"..feed.name
+      local cmd = popen("(zcat "..path.." 2>/dev/null || cat "..path..") | sed -n 's/^Package: *//p'","r")
+      if cmd then
+        for name in cmd:lines() do
+          packages[name] = true
+        end
+        cmd:close()
+      end
+    end
+  end
+  return packages
+end
+
+-- Replaces or removes (no url) the feed's line in customfeeds.conf and keeps all the other lines
+local function writeFeed(name,url)
+  local lines = {}
+  local f = io.open(customfeeds)
+  if f then
+    for line in f:lines() do
+      if match(line,"^%s*src%S*%s+(%S+)") ~= name then
+        lines[#lines+1] = line
+      end
+    end
+    f:close()
+  end
+  if url then
+    lines[#lines+1] = "src/gz "..name.." "..url
+  end
+  local errmsg
+  f,errmsg = io.open(customfeeds..".new","w")
+  if not f then
+    return nil,errmsg
+  end
+  local written,closed
+  local text = table.concat(lines,"\n").."\n"
+  written,errmsg = f:write(text)
+  closed = f:close()
+  -- no space left: the Lua of firmware 17 doesn't report that
+  if not written or not closed or lfs.attributes(customfeeds..".new","size") ~= #text then
+    os.remove(customfeeds..".new")
+    return nil,errmsg or "Can't write "..customfeeds
+  end
+  os.remove("/var/opkg-lists/"..name)
+  os.remove("/var/opkg-lists/"..name..".sig")
+  return os.rename(customfeeds..".new",customfeeds)
+end
+
+-- A feed that has its own signed configuration now must not stay in customfeeds.conf: the unsigned one would supply
+-- the packages whenever the signature check fails
+local function dropSuperseded()
+  local signed,custom = {},{}
+  local function address(feed)
+    return (gsub(gsub(feed.url,"^%w+://",""),"/+$",""))
+  end
+  for _,config in ipairs(configurations()) do
+    for _,feed in ipairs(config.feeds) do
+      if config.own then
+        signed[address(feed)] = true
+        signed[config.lists.." "..feed.name] = true
+      elseif signed[address(feed)] or signed[config.lists.." "..feed.name] then -- the lists would overwrite each other
+        custom[#custom+1] = feed.name
+      end
+    end
+  end
+  for _,name in ipairs(custom) do
+    log:info("Feed %s has a signed configuration now: removed from %s",name,customfeeds)
+    if writeFeed(name) then
+      last_notice = last_notice..name.."\n"
+    end
+  end
+end
+
+-- Runs opkg, copies its output to the log and returns the errors it collected if it failed
+local function execute(command)
+  log:info("Executing: %s",command)
+  local errors,status,failed = {},"unknown",nil
+  local cmd = popen("("..command..") 2>&1; s=$?; echo; echo \"opkg exit status $s\"","r")
+  if cmd then
+    local logger_cmd = popen("logger -t rpc.gui.opkg -p user.info","w")
+    for line in cmd:lines() do
+      status = match(line,"^opkg exit status (%d+)$") or status
+      local nothing = match(line,"^No packages removed") -- with exit status 0
+      if logger_cmd and line ~= "" then
+        logger_cmd:write(line,"\n")
+      end
+      local err = match(line,"^ %* (.*)")
+      if err or nothing then
+        errors[#errors+1] = (gsub(err or line,"^[%w_]+: ",""))
+      end
+      failed = failed or nothing
+    end
+    cmd:close()
+    if logger_cmd then
+      logger_cmd:close()
+    end
+  end
+  if status == "0" and not failed then
+    return {}
+  elseif #errors == 0 then
+    errors[1] = "opkg ended with status "..status
+  end
+  return errors
+end
+
+-- Before 25 January 2020 opkg didn't compare a package with the checksum in the list (CVE-2020-7982)
+local check_packages = true
+do
+  local cmd = popen("opkg --version 2>&1")
+  if cmd then
+    local date = match(cmd:read("*a") or "","%((%d%d%d%d%-%d%d%-%d%d)%)")
+    check_packages = not date or date >= "2020-01-25"
+    cmd:close()
+  end
+end
+
 local opkg_cache = {
+  hidden_by = "", -- signed feeds without a list, if upgrades are not offered because of them
   tbl = nil,
   time_check = 0,
   reload = false,
@@ -77,12 +322,15 @@ local function checkPackages(grp)
 
   local lupdate = -1
   local laction = lfs.attributes("/usr/lib/opkg/status","modification")
-  if lfs.attributes("/var/opkg-lists","modification") then
-    for file in lfs.dir("/var/opkg-lists") do
-      if file ~= "." and file ~= ".." then
-        local mtime = lfs.attributes("/var/opkg-lists/"..file,"modification")
-        if mtime and mtime > lupdate then
-          lupdate = mtime
+  local configs = configurations()
+  for _,config in ipairs(configs) do
+    if lfs.attributes(config.lists,"modification") then
+      for file in lfs.dir(config.lists) do
+        if file ~= "." and file ~= ".." then
+          local mtime = lfs.attributes(config.lists.."/"..file,"change")
+          if mtime and mtime > lupdate then
+            lupdate = mtime
+          end
         end
       end
     end
@@ -123,7 +371,7 @@ local function checkPackages(grp)
 
   local cmd
 
-  local pattern,package,version = "","",""
+  local package,version = "",""
   cmd = popen("grep -E '^Package|^Version|^Status|^Installed-Time' /usr/lib/opkg/status")
   if cmd then
     for line in cmd:lines() do
@@ -150,11 +398,6 @@ local function checkPackages(grp)
           system = system,
           action = "",
         }
-        if pattern == "" then
-          pattern = package.." - ".. version
-        else
-          pattern = pattern.."|"..package.." - ".. version
-        end
         package,version = "",""
       end
     end
@@ -196,44 +439,69 @@ local function checkPackages(grp)
     cmd:close()
   end
 
-  cmd = popen("opkg list | grep -v -E '"..pattern.."'","r")
-  if cmd then
-    for line in cmd:lines() do
-      local pkg,available_version,description = match(line,"(%S+)%s+%-%s+(%S+)%s*%-*%s*(.*)")
-      local warning = ""
-      if not pkg then
-        pkg,available_version = match(line,"Package%s(%S+)%sversion%s(%S+)%shas no valid architecture, ignoring.")
-        description = ""
-        warning = line
-      end
-      if pkg then
-        local target = data["packages"][pkg]
-        if not target then
-          target = "available"
-          local keys = "available_keys"
-          data[keys][#data[keys]+1] = pkg
-          data[target][pkg] = {
-            name = pkg,
-            description = description or "",
-            installed_version = "",
-            installed_time = "",
-            available_version = available_version,
-            warning = warning,
-            system = "system",
-            action = "",
-          }
-          data["packages"][pkg] = target
-        else
-          if (data[target][pkg]["description"] or "") == "" then
-            data[target][pkg]["description"] = description
+  -- The signed feeds come first: what they have is not taken from another feed, not even a later version. Without their
+  -- lists that isn't known, so other feeds can't offer upgrades then.
+  local from_signed = {}
+  local signed_missing = {}
+  opkg_cache.hidden_by = ""
+  for _,config in ipairs(configs) do
+    cmd = popen(config.command.."list","r")
+    if cmd then
+      for line in cmd:lines() do
+        local pkg,available_version,description = match(line,"^(%S+)%s+%-%s+(%S+)%s*%-*%s*(.*)")
+        local warning = ""
+        if not pkg then
+          pkg,available_version = match(line,"Package%s(%S+)%sversion%s(%S+)%shas no valid architecture, ignoring.")
+          description = ""
+          warning = line
+        end
+        if validPackage(pkg) and not from_signed[pkg] then
+          local target = data["packages"][pkg]
+          local entry = target and data[target][pkg]
+          if not target then
+            data["available_keys"][#data["available_keys"]+1] = pkg
+            entry = {
+              name = pkg,
+              description = "",
+              installed_version = "",
+              installed_time = "",
+              available_version = "",
+              warning = "",
+              system = "system",
+              action = "",
+            }
+            data["available"][pkg] = entry
+            data["packages"][pkg] = "available"
+            target = "available"
           end
-          if (data[target][pkg]["warning"] or "") == "" then
-            data[target][pkg]["warning"] = warning
+          if target == "available" and (entry["available_version"] == "" or (entry["warning"] ~= "" and warning == "")) then
+            entry["available_version"] = available_version
+            entry["warning"] = warning
+            entry["command"] = config.command
+          end
+          if (entry["description"] or "") == "" then
+            entry["description"] = description
+          end
+          -- the configuration of a feed needn't know the architectures of the installed packages
+          if target ~= "available" and not config.own and (entry["warning"] or "") == "" then
+            entry["warning"] = warning
           end
         end
-        local installed_version = data[target][pkg]["installed_version"]
-        if warning == "" and installed_version ~= "" and available_version ~= installed_version and available_version > installed_version then
+      end
+      cmd:close()
+    end
+
+    -- opkg knows how to compare versions: as text, 1.0-10 is older than 1.0-9
+    cmd = popen(config.command.."list-upgradable","r")
+    if cmd then
+      for line in cmd:lines() do
+        local pkg,available_version = match(line,"^(%S+) %- %S+ %- (%S+)$")
+        local target = validPackage(pkg) and not from_signed[pkg] and data["packages"][pkg]
+        if target and target ~= "available" and signed_missing[1] then
+          opkg_cache.hidden_by = table.concat(signed_missing,", ")
+        elseif target and target ~= "available" and data[target][pkg]["available_version"] == "" then
           data[target][pkg]["available_version"] = available_version
+          data[target][pkg]["command"] = config.command
           if data[target][pkg]["system"] == "" then
             opkg_cache.usr_upgradable = opkg_cache.usr_upgradable + 1
           else
@@ -241,8 +509,15 @@ local function checkPackages(grp)
           end
         end
       end
+      cmd:close()
     end
-    cmd:close()
+
+    if config.own then
+      addMissing(config,signed_missing)
+      for pkg in pairs(packagesInFeeds(config)) do
+        from_signed[pkg] = true
+      end
+    end
   end
 
   opkg_cache.tbl = data
@@ -266,6 +541,26 @@ local GUI_OPKG_ = {
       customfeeds = {
         access = "readOnly",
         type = "string"
+      },
+      last_error = {
+        access = "readOnly",
+        type = "string"
+      },
+      last_notice = {
+        access = "readOnly",
+        type = "string"
+      },
+      upgrades_hidden_by = {
+        access = "readOnly",
+        type = "string"
+      },
+      check_signature = {
+        access = "readOnly",
+        type = "boolean"
+      },
+      check_packages = {
+        access = "readOnly",
+        type = "boolean"
       },
       last_action = {
         access = "readOnly",
@@ -301,13 +596,29 @@ local GUI_OPKG_ = {
 
 GUI_OPKG_.get = {
   customfeeds = function ()
-    local feeds
-    local cmd = popen("sed -e '/^#/d' /etc/opkg/customfeeds.conf | tr -s ' ' | cut -d' ' -f3","r")
-    if cmd then
-      feeds = cmd:read("*a")
-      cmd:close()
+    local urls = {}
+    local feeds,keys = feedList()
+    for _,key in ipairs(keys) do
+      urls[#urls+1] = feeds[key].url
     end
-    return feeds or ""
+    return table.concat(urls,"\n")
+  end,
+  check_signature = function() -- of the feeds in customfeeds.conf
+    local _,signed = readConfiguration("/etc/opkg.conf")
+    return signed and "1" or "0"
+  end,
+  check_packages = function()
+    return check_packages and "1" or "0"
+  end,
+  last_error = function()
+    return last_error
+  end,
+  last_notice = function()
+    return last_notice
+  end,
+  upgrades_hidden_by = function()
+    checkPackages()
+    return opkg_cache.hidden_by
   end,
   last_action = function()
     checkPackages()
@@ -351,7 +662,8 @@ GUI_OPKG_.get = {
     if status == "" then
       return "<i>No recent log messages found</i>"
     end
-    return gsub(status,"\n","<br>")
+    status = gsub(gsub(gsub(status,"&","&amp;"),"<","&lt;"),">","&gt;")
+    return (gsub(status,"\n","<br>"))
   end,
   system_upgradable = function()
     checkPackages()
@@ -375,7 +687,18 @@ GUI_OPKG_.set = {
   end,
   update = function(_,_,value,_)
     if value == "1" then
-      os.execute("logger -t rpc.gui.opkg -p user.info Executing: env WGETRC=/root/.wgetrc opkg update;env WGETRC=/root/.wgetrc opkg update 2>&1 | logger -t rpc.gui.opkg -p user.info")
+      local errors,start = {},os.time()
+      last_notice = ""
+      dropSuperseded()
+      for _,config in ipairs(configurations()) do
+        execute(config.command.."update")
+        for _,feed in ipairs(config.feeds) do
+          if (feedUpdated(feed) or 0) < start then
+            errors[#errors+1] = feed.name
+          end
+        end
+      end
+      last_error = table.concat(errors,", ")
       opkg_cache.reload = true
       checkPackages()
     elseif value ~= "0" then
@@ -387,22 +710,34 @@ GUI_OPKG_.set = {
 
 register(GUI_OPKG_)
 
+-- A dot in an instance name splits the path: the first request for such a package (e.g. libopenssl1.1) returned nothing
 local function getEntries(group)
+  local entries = {}
   local _,keys = checkPackages(group)
-  return keys
+  for i,name in ipairs(keys) do
+    entries[i] = (gsub(name,"%.",":"))
+  end
+  return entries
 end
 
 local function getValue(group,key,param)
-  local data = checkPackages(group)
-  return data[key][param] or ""
+  local package = checkPackages(group)[(gsub(key,":","."))]
+  return package and package[param] or ""
 end
 
 local function runAction(group,key,value)
   --log:notice("runAction: group=%s key=%s value=%s",group,key,value)
   if value ~= "" then
     local data = checkPackages(group)
+    key = gsub(key,":",".")
+    last_error = ""
+    last_notice = ""
+    if not data[key] or not validPackage(key) then
+      return nil,"No such package"
+    end
     local warning = data[key]["warning"]
-    if warning and warning ~= "" then
+    if warning and warning ~= "" and tolower(value) ~= "remove" then
+      last_error = warning
       return nil,warning
     else
       local action_cmd
@@ -412,16 +747,25 @@ local function runAction(group,key,value)
       elseif cmd == "install" then
         action_cmd = "--force-overwrite install "
       elseif cmd == "upgrade" then
+        if data[key]["available_version"] == "" then
+          last_error = "No upgrade available"
+          return nil,last_error
+        end
         action_cmd = "upgrade "
       else
-        log:err("Unrecognised command: "..cmd)
+        log:err("Unrecognised command: %s",cmd)
         return nil,"Unrecognised command: "..cmd
       end
-      action_cmd = "env WGETRC=/root/.wgetrc opkg "..action_cmd..data[key]["name"]
-      log:info("Executing: "..action_cmd)
-      os.execute(action_cmd.." 2>&1 | logger -t rpc.gui.opkg -p user.info")
+      local configs = configurations()
+      local command = data[key]["command"] or configs[#configs].command
+      last_error = table.concat(execute(command..action_cmd..data[key]["name"]),"\n")
+      dropSuperseded()
       opkg_cache.reload = true
       checkPackages()
+      -- opkg says that also when it removed the package, if one that it depends on was missing
+      if cmd == "remove" and not checkPackages(group)[key] then
+        last_error = gsub(last_error,"No packages removed%.?\n?","")
+      end
     end
   end
   return true
@@ -586,3 +930,103 @@ GUI_OPKG_NOT_i_.set = {
 }
 
 register(GUI_OPKG_NOT_i_)
+
+local GUI_OPKG_FEED_i_ = {
+  objectType = {
+    name = "rpc.gui.opkg.feed.@.",
+    access = "readWrite",
+    numEntriesParameter = "feedNumberOfEntries",
+    minEntries = 0,
+    maxEntries = math.huge,
+    parameters = {
+      name = {
+        access = "readWrite",
+        type = "string",
+      },
+      url = {
+        access = "readWrite",
+        type = "string",
+      },
+      signed = {
+        access = "readOnly",
+        type = "boolean",
+      },
+      own = { -- configured by its own package
+        access = "readOnly",
+        type = "boolean",
+      },
+      updated = {
+        access = "readOnly",
+        type = "string",
+      },
+    }
+  }
+}
+
+GUI_OPKG_FEED_i_.entries = function(_)
+  local feeds,keys = feedList()
+  for name in pairs(new_feeds) do
+    if not feeds[name] then
+      keys[#keys+1] = name
+    end
+  end
+  return keys
+end
+
+GUI_OPKG_FEED_i_.get = function(_,param,key)
+  local feed = feedList()[key] or { name = key, url = "" }
+  if param == "signed" or param == "own" then
+    return feed[param] and "1" or "0"
+  elseif param == "updated" then
+    return tostring(feed.lists and feedUpdated(feed) or -1)
+  end
+  return feed[param]
+end
+
+GUI_OPKG_FEED_i_.set = {
+  name = function(_,_,value,key)
+    local feed = feedList()[key] or { name = key }
+    if value ~= feed.name then
+      return nil,"A feed can't be renamed"
+    end
+    return true
+  end,
+  url = function(_,_,value,key)
+    local feed = feedList()[key] or { name = key }
+    new_feeds[key] = nil
+    if feed.own then
+      return nil,"This feed is configured by its own package"
+    elseif not match(value,"^https?://[%w%-._~:/%%?=&+@,]+$") then
+      return nil,"Not a http or https address"
+    end
+    opkg_cache.reload = true
+    return writeFeed(feed.name,value)
+  end,
+}
+
+GUI_OPKG_FEED_i_.add = function(_,name)
+  if not name or not match(name,"^%w[%w_-]*$") then
+    return nil,"The name can only contain letters, digits, - and _"
+  end
+  for _,feed in pairs(feedList()) do
+    if feed.name == name then
+      return nil,"This feed already exists"
+    end
+  end
+  new_feeds[name] = true
+  return name
+end
+
+GUI_OPKG_FEED_i_.delete = function(_,key)
+  new_feeds[key] = nil
+  local feed = feedList()[key]
+  if not feed then
+    return true
+  elseif feed.own then
+    return nil,"This feed is configured by its own package"
+  end
+  opkg_cache.reload = true
+  return writeFeed(feed.name)
+end
+
+register(GUI_OPKG_FEED_i_)
