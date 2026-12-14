@@ -56,6 +56,19 @@ local customfeeds = "/etc/opkg/customfeeds.conf"
 local wgetrc = "env WGETRC=/root/.wgetrc "
 local last_error = ""
 local last_notice = ""
+local opkg_cache = {
+  hidden_by = "", -- signed feeds without a list, if upgrades are not offered because of them
+  tbl = nil,
+  time_check = 0,
+  reload = false,
+  last_action = 0,
+  last_update = -1,
+  not_installed = 0,
+  sys_installed = 0,
+  usr_installed = 0,
+  sys_upgradable = 0,
+  usr_upgradable = 0,
+}
 local new_feeds = {} -- added, but without a URL yet
 
 -- The names come from the feeds and go into shell commands
@@ -120,18 +133,24 @@ local function configurations()
     config.feeds = feeds
     configs[#configs+1] = config
   end
+  -- by name, because the first of two signed feeds wins
+  local dirs = {}
   for dir in lfs.dir("/etc") do
+    if match(dir,"^[%w_-]+$") and lfs.attributes("/etc/"..dir.."/opkg.conf","mode") == "file" then
+      dirs[#dirs+1] = dir
+    end
+  end
+  table.sort(dirs)
+  for _,dir in ipairs(dirs) do
     local path = "/etc/"..dir.."/opkg.conf"
-    if match(dir,"^[%w_-]+$") and lfs.attributes(path,"mode") == "file" then
-      local feeds,signed,lists = readConfiguration(path,"/etc/"..dir.."/opkg.d")
-      if signed then
-        add({
-          command = wgetrc.."OPKG_CONF_DIR=/etc/"..dir.."/opkg.d opkg -f "..path.." "..architectures(path.." /etc/"..dir.."/opkg.d/*.conf"),
-          lists = lists,
-          signed = true,
-          own = dir,
-        },feeds)
-      end
+    local feeds,signed,lists = readConfiguration(path,"/etc/"..dir.."/opkg.d")
+    if signed then
+      add({
+        command = wgetrc.."OPKG_CONF_DIR=/etc/"..dir.."/opkg.d opkg -f "..path.." "..architectures(path.." /etc/"..dir.."/opkg.d/*.conf"),
+        lists = lists,
+        signed = true,
+        own = dir,
+      },feeds)
     end
   end
   -- 20.4 and 21.4 check the signatures in /etc/opkg.conf
@@ -223,13 +242,17 @@ local function writeFeed(name,url)
     os.remove(customfeeds..".new")
     return nil,errmsg or "Can't write "..customfeeds
   end
+  written,errmsg = os.rename(customfeeds..".new",customfeeds)
+  if not written then
+    return nil,errmsg
+  end
   os.remove("/var/opkg-lists/"..name)
   os.remove("/var/opkg-lists/"..name..".sig")
-  return os.rename(customfeeds..".new",customfeeds)
+  return true
 end
 
 -- A feed that has its own signed configuration now must not stay in customfeeds.conf: the unsigned one would supply
--- the packages whenever the signature check fails
+-- the packages whenever the signature check fails. Returns the name of one that was removed, and what went wrong.
 local function dropSuperseded()
   local signed,custom = {},{}
   local function address(feed)
@@ -245,12 +268,19 @@ local function dropSuperseded()
       end
     end
   end
+  local dropped
   for _,name in ipairs(custom) do
-    log:info("Feed %s has a signed configuration now: removed from %s",name,customfeeds)
-    if writeFeed(name) then
-      last_notice = last_notice..name.."\n"
+    local ok,errmsg = writeFeed(name)
+    if not ok then
+      log:error("Feed %s has a signed configuration now, but can't be removed from %s: %s",name,customfeeds,tostring(errmsg))
+      return dropped,"Can't remove the unsigned entry of feed "..name.." from "..customfeeds
     end
+    log:info("Feed %s has a signed configuration now: removed from %s",name,customfeeds)
+    last_notice = last_notice..name.."\n"
+    dropped = name
+    opkg_cache.reload = true
   end
+  return dropped
 end
 
 -- Runs opkg, copies its output to the log and returns the errors it collected if it failed
@@ -295,20 +325,6 @@ do
     cmd:close()
   end
 end
-
-local opkg_cache = {
-  hidden_by = "", -- signed feeds without a list, if upgrades are not offered because of them
-  tbl = nil,
-  time_check = 0,
-  reload = false,
-  last_action = 0,
-  last_update = -1,
-  not_installed = 0,
-  sys_installed = 0,
-  usr_installed = 0,
-  sys_upgradable = 0,
-  usr_upgradable = 0,
-}
 
 local function checkPackages(grp)
   local group = grp or "user"
@@ -689,7 +705,11 @@ GUI_OPKG_.set = {
     if value == "1" then
       local errors,start = {},os.time()
       last_notice = ""
-      dropSuperseded()
+      local _,failed = dropSuperseded()
+      if failed then
+        last_error = failed
+        return nil,failed
+      end
       for _,config in ipairs(configurations()) do
         execute(config.command.."update")
         for _,feed in ipairs(config.feeds) do
@@ -732,11 +752,23 @@ local function runAction(group,key,value)
     key = gsub(key,":",".")
     last_error = ""
     last_notice = ""
+    local removing = tolower(value) == "remove"
+    if not removing then
+      -- the package list that the user saw is gone then, and another feed could have the package too
+      local dropped,failed = dropSuperseded()
+      if dropped and not failed then
+        failed = "Feed "..dropped.." now has its own signed configuration, so its unsigned entry was removed. Use Update Now first"
+      end
+      if failed then
+        last_error = failed
+        return nil,failed
+      end
+    end
     if not data[key] or not validPackage(key) then
       return nil,"No such package"
     end
     local warning = data[key]["warning"]
-    if warning and warning ~= "" and tolower(value) ~= "remove" then
+    if warning and warning ~= "" and not removing then
       last_error = warning
       return nil,warning
     else
@@ -753,13 +785,17 @@ local function runAction(group,key,value)
         end
         action_cmd = "upgrade "
       else
-        log:err("Unrecognised command: %s",cmd)
+        log:error("Unrecognised command: %s",cmd)
         return nil,"Unrecognised command: "..cmd
       end
       local configs = configurations()
       local command = data[key]["command"] or configs[#configs].command
-      last_error = table.concat(execute(command..action_cmd..data[key]["name"]),"\n")
-      dropSuperseded()
+      local errors = execute(command..action_cmd..data[key]["name"])
+      if not removing then
+        local _,failed = dropSuperseded()
+        errors[#errors+1] = failed
+      end
+      last_error = table.concat(errors,"\n")
       opkg_cache.reload = true
       checkPackages()
       -- opkg says that also when it removed the package, if one that it depends on was missing
