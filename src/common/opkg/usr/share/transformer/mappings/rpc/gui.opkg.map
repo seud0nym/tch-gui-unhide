@@ -251,6 +251,12 @@ local function writeFeed(name,url)
   return true
 end
 
+-- The feeds whose unsigned entry was removed, for a refusal: it is all the page shows. opkg_helper.lua stops the other
+-- ticked packages on the words "Use Update Now first" and "unsigned entry" in these messages: keep them.
+local function removedText()
+  return (gsub(last_notice,"([^\n]+)\n","Feed %1 now has its own signed configuration, so its unsigned entry was removed. "))
+end
+
 -- A feed that has its own signed configuration now must not stay in customfeeds.conf: the unsigned one would supply
 -- the packages whenever the signature check fails. Returns the name of one that was removed, and what went wrong.
 local function dropSuperseded()
@@ -273,7 +279,7 @@ local function dropSuperseded()
     local ok,errmsg = writeFeed(name)
     if not ok then
       log:error("Feed %s has a signed configuration now, but can't be removed from %s: %s",name,customfeeds,tostring(errmsg))
-      return dropped,"Can't remove the unsigned entry of feed "..name.." from "..customfeeds
+      return dropped,removedText().."Can't remove the unsigned entry of feed "..name.." from "..customfeeds
     end
     log:info("Feed %s has a signed configuration now: removed from %s",name,customfeeds)
     last_notice = last_notice..name.."\n"
@@ -757,7 +763,7 @@ local function runAction(group,key,value)
       -- the package list that the user saw is gone then, and another feed could have the package too
       local dropped,failed = dropSuperseded()
       if dropped and not failed then
-        failed = "Feed "..dropped.." now has its own signed configuration, so its unsigned entry was removed. Use Update Now first"
+        failed = removedText().."Use Update Now first"
       end
       if failed then
         last_error = failed
