@@ -758,7 +758,15 @@ local function runAction(group,key,value)
     key = gsub(key,":",".")
     last_error = ""
     last_notice = ""
-    local removing = tolower(value) == "remove"
+    local cmd = tolower(value)
+    local removing = cmd == "remove"
+    if not removing and cmd ~= "install" and cmd ~= "upgrade" then
+      log:error("Unrecognised command: %s",cmd)
+      return nil,"Unrecognised command: "..cmd
+    end
+    if not data[key] or not validPackage(key) then
+      return nil,"No such package"
+    end
     if not removing then
       -- the package list that the user saw is gone then, and another feed could have the package too
       local dropped,failed = dropSuperseded()
@@ -770,17 +778,13 @@ local function runAction(group,key,value)
         return nil,failed
       end
     end
-    if not data[key] or not validPackage(key) then
-      return nil,"No such package"
-    end
     local warning = data[key]["warning"]
     if warning and warning ~= "" and not removing then
       last_error = warning
       return nil,warning
     else
       local action_cmd
-      local cmd = tolower(value)
-      if cmd == "remove" then
+      if removing then
         action_cmd = "--autoremove --force-depends --force-removal-of-dependent-packages remove "
       elseif cmd == "install" then
         action_cmd = "--force-overwrite install "
@@ -790,15 +794,15 @@ local function runAction(group,key,value)
           return nil,last_error
         end
         action_cmd = "upgrade "
-      else
-        log:error("Unrecognised command: %s",cmd)
-        return nil,"Unrecognised command: "..cmd
       end
       local configs = configurations()
       local command = data[key]["command"] or configs[#configs].command
       local errors = execute(command..action_cmd..data[key]["name"])
       if not removing then
         local _,failed = dropSuperseded()
+        if failed and #errors == 0 then -- the package itself went in: say so, so it isn't tried again
+          failed = (cmd == "install" and "Installed. " or "Upgraded. ")..failed
+        end
         errors[#errors+1] = failed
       end
       last_error = table.concat(errors,"\n")
