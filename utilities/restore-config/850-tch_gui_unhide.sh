@@ -50,7 +50,10 @@ options="--no-service-restart -y"
 [ -e /etc/config/minidlna ] && options="$options -x minidlna"
 [ -e /etc/rsyncd.conf ] && options="$options -x rsyncd"
 [ -e /usr/sbin/smbd ] && /usr/sbin/smbd -V | grep -q '^Version 3\.6\.' && options="$options -x samba36-server"
-[ -e /usr/bin/wireguard-go ] && options="$options -x wireguard"
+# wireguard-go, or the WireGuard kernel module with wg: the two setups the WireGuard extra accepts
+if [ -e /usr/bin/wireguard-go ] || [ -e /usr/bin/wg -a -e /lib/modules/$(uname -r)/wireguard.ko ]; then
+  options="$options -x wireguard"
+fi
 
 title="$(grep -o 'title>.*</title' /www/docroot/gateway.lp | cut -d'>' -f2 | cut -d'<' -f1 | grep -v 'ngx.print')"
 if [ -n "$title" ]; then
