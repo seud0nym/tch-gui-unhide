@@ -1,3 +1,19 @@
+2027.01.01
+==========
+
+* tch-gui-unhide: Packages: check the command and the package before the feeds are changed by @JohnsterID
+* tch-gui-unhide: Packages: stop the ticked packages whenever the feed state is unclear, and name them by @JohnsterID
+* tch-gui-unhide: Packages: stop the other ticked packages when one brings a signed configuration by @JohnsterID
+* tch-gui-unhide: Packages: stop when the unsigned entry of a signed feed can't be removed by @JohnsterID
+* tch-gui-unhide: Packages: manage custom feeds in the GUI, support signed feeds, report errors by @JohnsterID
+* tch-gui-unhide: Packages: add and delete feeds, an Update Now button, signed feeds; fix hidden upgrades and unreported errors by @JohnsterID
+* tch-gui-unhide-xtra.wireguard: Don't disable the server when the page is opened without a WAN IP by @JohnsterID
+* tch-gui-unhide-xtra.wireguard: Take an interface down when it is disabled by @JohnsterID
+* tch-gui-unhide-xtra.wireguard: Added WireGuard kernel module support to the WireGuard extra by @JohnsterID
+* tch-gui-unhide-xtra.wireguard: Accept the WireGuard kernel module as well as wireguard-go by @JohnsterID
+* restore-config: re-run the WireGuard extra for the kernel module as well by @JohnsterID
+
+
 2026.12.12 (pre-release)
 ==========
 
